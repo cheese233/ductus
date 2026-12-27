@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>FlowStroke — Pure OpenType Neural Handwriting Font</title>
+<style>
+  @font-face {
+    font-family: "FlowStroke";
+    src: url("../dist/FlowStroke.woff2") format("woff2"),
+         url("../dist/FlowStroke.ttf") format("truetype");
+    font-weight: 400;
+    font-style: normal;
+  }
+
+  :root {
+    --paper: #fcfaf5;
+    --ink: #1b2234;
+    --rule: #e6dfd3;
+    --accent: #2c5282;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 32px 24px 64px;
+    background: #f3efe6;
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  .container {
+    max-width: 980px;
+    margin: 0 auto;
+  }
+  header {
+    margin-bottom: 24px;
+  }
+  h1 {
+    margin: 0 0 8px;
+    font-size: 28px;
+    letter-spacing: -0.02em;
+  }
+  .subtitle {
+    margin: 0;
+    color: #565d6e;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .card {
+    background: var(--paper);
+    border: 1px solid var(--rule);
+    border-radius: 14px;
+    padding: 24px 28px;
+    margin-bottom: 20px;
+    box-shadow: 0 6px 24px rgba(27, 34, 52, 0.06);
+  }
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 18px;
+    padding-bottom: 14px;
+    border-bottom: 1px dashed var(--rule);
+  }
+  .controls label {
+    font-size: 13px;
+    font-weight: 600;
+    color: #3c4354;
+  }
+  input[type="range"] {
+    width: 240px;
+    accent-color: var(--accent);
+  }
+  .pill {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    background: #ece7dc;
+    padding: 4px 10px;
+    border-radius: 999px;
+  }
+  .notebook {
+    font-family: "FlowStroke", sans-serif;
+    font-size: 54px;
+    line-height: 1.45;
+    width: 100%;
+    min-height: 220px;
+    border: none;
+    outline: none;
+    resize: vertical;
+    background: repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 76px,
+      #ece5d8 77px,
+      #ece5d8 78px
+    );
+    color: var(--ink);
+    font-variation-settings: "SEED" 240;
+    font-feature-settings: "rvrn" 1, "ccmp" 1, "kern" 1;
+  }
+  .seed-grid {
+    display: grid;
+    gap: 14px;
+  }
+  .seed-row {
+    display: flex;
+    align-items: baseline;
+    gap: 16px;
+    border-bottom: 1px solid #f0eadf;
+    padding-bottom: 8px;
+  }
+  .seed-tag {
+    flex: 0 0 92px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    color: #6b7280;
+  }
+  .specimen {
+    font-family: "FlowStroke", sans-serif;
+    font-size: 46px;
+    line-height: 1.3;
+    font-feature-settings: "rvrn" 1, "ccmp" 1, "kern" 1;
+  }
+  .s-0   { font-variation-settings: "SEED" 0; }
+  .s-250 { font-variation-settings: "SEED" 250; }
+  .s-500 { font-variation-settings: "SEED" 500; }
+  .s-750 { font-variation-settings: "SEED" 750; }
+  .s-980 { font-variation-settings: "SEED" 980; }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>FlowStroke — Pure OpenType Neural Handwriting</h1>
+    <p class="subtitle">
+      Zero-JS rendering. A 6-step bidirectional Discrete Flow Matching model compiled into OpenType
+      <code>GSUB 1.1</code> (<code>rvrn FeatureVariations</code> + <code>ccmp</code>) expands every ASCII letter into
+      atomic strokes, while <code>gvar</code> runs a 12-knot KAN B-spline decoder driven purely by
+      <code>font-variation-settings: "SEED"</code>.
+    </p>
+  </header>
+
+  <section class="card">
+    <div class="controls">
+      <label for="seedSlider">CSS <code>font-variation-settings: "SEED"</code></label>
+      <input id="seedSlider" type="range" min="0" max="1000" step="1" value="240" />
+      <span class="pill" id="seedVal">"SEED" 240</span>
+      <label for="sizeSlider">Size</label>
+      <input id="sizeSlider" type="range" min="28" max="96" step="2" value="54" />
+      <span class="pill" id="sizeVal">54px</span>
+    </div>
+    <textarea id="pad" class="notebook" spellcheck="false">The quick brown fox jumps over the lazy dog.
+hello world, minimum banana, aaaa llll 2026!</textarea>
+  </section>
+
+  <section class="card">
+    <h2 style="margin:0 0 14px;font-size:16px;">Zero-JS Static CSS Seed Comparison (works with JavaScript disabled)</h2>
+    <div class="seed-grid">
+      <div class="seed-row"><span class="seed-tag">SEED = 0</span><span class="specimen s-0">The quick brown fox jumps over hello aaaa</span></div>
+      <div class="seed-row"><span class="seed-tag">SEED = 250</span><span class="specimen s-250">The quick brown fox jumps over hello aaaa</span></div>
+      <div class="seed-row"><span class="seed-tag">SEED = 500</span><span class="specimen s-500">The quick brown fox jumps over hello aaaa</span></div>
+      <div class="seed-row"><span class="seed-tag">SEED = 750</span><span class="specimen s-750">The quick brown fox jumps over hello aaaa</span></div>
+      <div class="seed-row"><span class="seed-tag">SEED = 980</span><span class="specimen s-980">The quick brown fox jumps over hello aaaa</span></div>
+    </div>
+  </section>
+</div>
+
+<script>
+  // Purely optional UI slider wiring — all text shaping & neural inference happens inside FlowStroke.woff2!
+  const seedSlider = document.getElementById("seedSlider");
+  const sizeSlider = document.getElementById("sizeSlider");
+  const seedVal = document.getElementById("seedVal");
+  const sizeVal = document.getElementById("sizeVal");
+  const pad = document.getElementById("pad");
+  seedSlider.addEventListener("input", () => {
+    pad.style.fontVariationSettings = `"SEED" ${seedSlider.value}`;
+    seedVal.textContent = `"SEED" ${seedSlider.value}`;
+  });
+  sizeSlider.addEventListener("input", () => {
+    pad.style.fontSize = `${sizeSlider.value}px`;
+    sizeVal.textContent = `${sizeSlider.value}px`;
+  });
+</script>
+</body>
+</html>

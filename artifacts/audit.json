@@ -13,11 +13,11 @@
       "stderr": ""
     }
   },
-  "ttf_bytes": 965320,
-  "woff2_bytes": 325628,
+  "ttf_bytes": 4798552,
+  "woff2_bytes": 2101476,
   "seed_diversity_pass": true,
   "repeated_aaaa_unique_variants": 2,
-  "gpos_varstore_positions_changed_in_same_bin": 5,
-  "throughput_sentences_per_sec": 2785.6,
-  "ms_per_sentence": 0.359
+  "gpos_varstore_positions_changed_in_same_bin": 4,
+  "throughput_sentences_per_sec": 1856.2,
+  "ms_per_sentence": 0.539
 }

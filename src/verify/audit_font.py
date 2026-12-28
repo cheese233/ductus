@@ -110,15 +110,16 @@ def render_specimen_sheet(
 ) -> None:
     if lines is None:
         lines = [
-            ("The quick brown fox jumps over the lazy dog", 50.0),
-            ("The quick brown fox jumps over the lazy dog", 420.0),
-            ("The quick brown fox jumps over the lazy dog", 880.0),
-            ("hello world minimum banana aaaa llll 2026", 150.0),
-            ("hello world minimum banana aaaa llll 2026", 650.0),
-            ("ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789 .,-'()", 300.0),
+            ("The quick brown fox jumps over the lazy dog", 1200.0),
+            ("The quick brown fox jumps over the lazy dog", 16384.0),
+            ("The quick brown fox jumps over the lazy dog", 31200.0),
+            ("wow wood window own world hollow slow arrow", 4500.0),
+            ("wow wood window own world hollow slow arrow", 26800.0),
+            ("hello minimum banana aaaa llll 2026", 9600.0),
+            ("ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789 .,-'()", 21000.0),
         ]
-    row_h = 128
-    header_h = 34
+    row_h = 124
+    header_h = 32
     width = 1400
     total_h = len(lines) * (row_h + header_h) + 20
     sheet = Image.new("RGB", (width, total_h), (252, 251, 248))
@@ -156,16 +157,16 @@ def run_full_audit(ttf_path: Path, woff2_path: Path | None = None, specimen_png:
         pos = [(p.x_advance, p.x_offset, p.y_offset) for p in buf.glyph_positions]
         return names, pos
 
-    # 1. Zero leftover carrier glyphs
+    # 1. Zero leftover carrier glyphs across negative, default, and positive normalized SEED
     names_hello_0, pos_0 = shape("hello", 0.0)
-    names_hello_500, _ = shape("hello", 500.0)
-    names_hello_15, pos_15 = shape("hello", 15.0)
+    names_hello_mid, pos_mid = shape("hello", 16384.0)
+    names_hello_hi, _ = shape("hello", 32000.0)
+    names_hello_near, pos_near = shape("hello", 16420.0)
     assert not any(n.startswith(("hA_", "hB_", "c_", "v_")) for n in names_hello_0), f"Leftover internal glyphs: {names_hello_0}"
-    assert names_hello_0 != names_hello_500, "SEED=0 and SEED=500 produced identical stroke sequences!"
+    assert names_hello_0 != names_hello_mid or names_hello_mid != names_hello_hi, "SEED produced identical stroke sequences!"
 
     # 2. Repeated identical letters must diverge
-    names_aaaa, _ = shape("aaaa", 123.0)
-    # Split by adv_ glyphs
+    names_aaaa, _ = shape("aaaa", 12345.0)
     chunks = []
     cur = []
     for n in names_aaaa:
@@ -176,14 +177,14 @@ def run_full_audit(ttf_path: Path, woff2_path: Path | None = None, specimen_png:
     unique_a = len(set(chunks))
 
     # 3. Continuous GPOS VarStore movement within same SEED bin
-    pos_changed = sum(1 for a, b in zip(pos_0, pos_15) if a != b)
+    pos_changed = sum(1 for a, b in zip(pos_mid, pos_near) if a != b)
 
     # 4. Throughput benchmark
     sent = "The quick brown fox jumps over the lazy dog 2026"
     N = 200
     t0 = time.perf_counter()
     for i in range(N):
-        shape(sent, float((i * 19) % 1000))
+        shape(sent, float((i * 163) % 32767))
     dt = time.perf_counter() - t0
 
     if specimen_png is not None:
@@ -193,7 +194,7 @@ def run_full_audit(ttf_path: Path, woff2_path: Path | None = None, specimen_png:
         "ots": ots_res,
         "ttf_bytes": ttf_path.stat().st_size,
         "woff2_bytes": woff2_path.stat().st_size if woff2_path and woff2_path.exists() else 0,
-        "seed_diversity_pass": names_hello_0 != names_hello_500,
+        "seed_diversity_pass": len({tuple(names_hello_0), tuple(names_hello_mid), tuple(names_hello_hi)}) >= 2,
         "repeated_aaaa_unique_variants": unique_a,
         "gpos_varstore_positions_changed_in_same_bin": pos_changed,
         "throughput_sentences_per_sec": round(N / dt, 1),

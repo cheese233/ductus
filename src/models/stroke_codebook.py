@@ -159,6 +159,7 @@ def build_stroke_codebook_and_recipes(
             base = m * STROKE_DIM
             feat_cols.extend(range(base, base + 2 * POINTS_PER_STROKE))
             feat_cols.append(base + 3 * POINTS_PER_STROKE)
+        feat_cols.append(CHAR_DIM - 2)  # include real advance_x so ligature variants cluster cleanly!
         cluster_feats = vecs[:, feat_cols]
 
         _, labels = _safe_kmeans(cluster_feats, num_variants, seed=42 + cid)

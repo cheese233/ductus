@@ -157,16 +157,6 @@ def compile_handwriting_font(
     adv_glyphs = [f"adv_{cid:02d}_{v}" for cid in valid_cids for v in range(num_variants)]
     stroke_glyphs = [f"s_{i:03d}" for i in range(num_strokes)]
 
-    # Cursive connector glyphs: 3 advance-width buckets x 4 exit-height buckets x 4 entry-height buckets = 48
-    CURSIVE_WIDTH_CENTERS = [260.0, 380.0, 510.0]
-    CURSIVE_Y_CENTERS = [40.0, 150.0, 270.0, 390.0]
-    conn_glyphs = [
-        f"conn_{wi}_{ei}_{ni}"
-        for wi in range(len(CURSIVE_WIDTH_CENTERS))
-        for ei in range(len(CURSIVE_Y_CENTERS))
-        for ni in range(len(CURSIVE_Y_CENTERS))
-    ]
-
     glyph_order = (
         [".notdef", "space"]
         + char_glyphs
@@ -175,7 +165,6 @@ def compile_handwriting_font(
         + variant_glyphs
         + adv_glyphs
         + stroke_glyphs
-        + conn_glyphs
     )
 
     fb = FontBuilder(1000, isTTF=True)
@@ -205,35 +194,15 @@ def compile_handwriting_font(
         glyf_dict[g] = _make_empty_glyph()
         metrics[g] = (0, 0)
 
-    # Track per-(cid, v) advance width and exit/entry geometry for semi-cursive joining
-    adv_by_key = {}
-    exit_by_key = {}
-    entry_by_stroke = {}
-    for i in range(num_strokes):
-        entry_by_stroke[i] = (float(cb_coords[i, 0, 0]), float(cb_coords[i, 0, 1]))
-
-    lowercase_cids = {cid for cid in valid_cids if "a" <= alphabet[cid] <= "z"}
+    # Use the exact learned advance width from the trained model so real human ligature tails
+    # physically reach and connect into the entry of the next character without artificial gaps!
     for cid in valid_cids:
-        is_lc = cid in lowercase_cids
         for v in range(num_variants):
             ag = f"adv_{cid:02d}_{v}"
             glyf_dict[ag] = _make_empty_glyph()
-            recipe = [int(sid) for sid in char_var_recipe[cid, v] if int(sid) >= 0]
-            if recipe:
-                max_x = max(float(np.max(cb_coords[sid, :, 0])) for sid in recipe)
-                min_x = min(float(np.min(cb_coords[sid, :, 0])) for sid in recipe)
-                # Tighter semi-cursive rhythm for lowercase letters; clean spacing for capitals/digits
-                pad = 26.0 if is_lc else 55.0
-                bbox_adv = max(max_x + pad, (max_x - min_x) + pad + 10.0)
-                last_sid = recipe[-1]
-                exit_by_key[(cid, v)] = (float(cb_coords[last_sid, -1, 0]), float(cb_coords[last_sid, -1, 1]))
-            else:
-                bbox_adv = 360.0
-                exit_by_key[(cid, v)] = (260.0, 60.0)
             learned_adv = float(char_var_adv[cid, v])
-            adv = int(round(float(np.clip(max(learned_adv * (0.76 if is_lc else 0.85), bbox_adv), 185.0, 820.0))))
+            adv = int(round(float(np.clip(learned_adv, 165.0, 820.0))))
             metrics[ag] = (adv, 0)
-            adv_by_key[(cid, v)] = float(adv)
 
     tent_specs = symmetric_tent_specs(num_kan_knots)
     gvar_variations = {g: [] for g in glyph_order}
@@ -257,44 +226,6 @@ def compile_handwriting_font(
             deltas = [(int(dx), int(dy)) for dx, dy in diff] + [None, None, None, None]
             tvs.append(TupleVariation({"SEED": (start, peak, end)}, deltas))
         gvar_variations[sg] = tvs
-
-    # Build the 48 delicate semi-cursive connector hairline glyphs + gvar KAN curve variation
-    rng_conn = np.random.default_rng(777)
-    for wi, adv_w in enumerate(CURSIVE_WIDTH_CENTERS):
-        for ei, y_exit in enumerate(CURSIVE_Y_CENTERS):
-            for ni, y_entry in enumerate(CURSIVE_Y_CENTERS):
-                cg_name = f"conn_{wi}_{ei}_{ni}"
-                # Quadratic Bezier scoop from exit of letter i to entry of letter i+1
-                x0, y0 = adv_w - 42.0, y_exit
-                x2, y2 = adv_w + 48.0, y_entry
-                xm = 0.5 * (x0 + x2)
-                ym = min(y0, y2) - 28.0  # graceful downward pen scoop
-                ts = np.linspace(0.0, 1.0, 16)
-                cx = (1 - ts) ** 2 * x0 + 2 * (1 - ts) * ts * xm + ts ** 2 * x2
-                cy = (1 - ts) ** 2 * y0 + 2 * (1 - ts) * ts * ym + ts ** 2 * y2
-                cl_conn = np.stack([cx, cy], axis=-1).astype(np.float32)
-                # Fast ligature hairline -> thinner nib (high speed = 1.15)
-                spd_conn = np.full((16,), 1.15, dtype=np.float32)
-                base_out = compute_ribbon_points(cl_conn, spd_conn, base_half_width=14.5)
-                gl, _ = build_tt_stroke_glyph(base_out)
-                glyf_dict[cg_name] = gl
-                metrics[cg_name] = (0, int(round(float(np.min(base_out[:, 0])))))
-
-                # Subtle organic variation across the 64 KAN knots
-                base_int = np.round(base_out).astype(np.int32)
-                tvs = []
-                for start, peak, end in tent_specs:
-                    dy_scoop = float(rng_conn.uniform(-24.0, 24.0))
-                    dx_shift = float(rng_conn.uniform(-14.0, 14.0))
-                    cl_def = cl_conn.copy()
-                    bell = np.sin(np.pi * ts)
-                    cl_def[:, 0] += dx_shift * bell
-                    cl_def[:, 1] += dy_scoop * bell
-                    def_int = np.round(compute_ribbon_points(cl_def, spd_conn, base_half_width=14.5)).astype(np.int32)
-                    diff = def_int - base_int
-                    deltas = [(int(dx), int(dy)) for dx, dy in diff] + [None, None, None, None]
-                    tvs.append(TupleVariation({"SEED": (start, peak, end)}, deltas))
-                gvar_variations[cg_name] = tvs
 
     fb.setupGlyf(glyf_dict)
     fb.setupHorizontalMetrics(metrics)
@@ -334,7 +265,7 @@ def compile_handwriting_font(
     gdef_t.Version = 0x00010003
     gcd = ot.GlyphClassDef()
     gcd.classDefs = {}
-    for g in char_glyphs + variant_glyphs + adv_glyphs + stroke_glyphs + conn_glyphs:
+    for g in char_glyphs + variant_glyphs + adv_glyphs + stroke_glyphs:
         gcd.classDefs[g] = 1  # Base
     for g in hA_glyphs + hB_glyphs:
         gcd.classDefs[g] = 3  # Mark (carrier glyphs ignored by Base ops, visible to IgnoreBaseGlyphs!)
@@ -463,71 +394,7 @@ def compile_handwriting_font(
     expand_idx = len(lookups)
     lookups.append(_make_lookup(2, [_build_multiple_subst(stroke_expand_map)], flag=0, use_extension=True))
     ccmp_lookup_indices.append(expand_idx)
-
-    # 6e. Contextual Semi-Cursive Inter-Letter Connector Pass!
-    # For lowercase letters whose variant is in the semi-cursive joining regime (75% of variants,
-    # excluding natural pen-lift letters x/z), insert a delicate hairline connector `conn_wi_ei_ni`
-    # bridging letter i's exit point directly into letter i+1's entry point!
-    def _nearest_bucket(val: float, centers: List[float]) -> int:
-        return int(np.argmin([abs(val - c) for c in centers]))
-
-    # Group first strokes of lowercase letters by entry-height bucket (0..3)
-    lc_first_strokes_by_entry: List[set] = [set() for _ in range(len(CURSIVE_Y_CENTERS))]
-    for cid in lowercase_cids:
-        for v in range(num_variants):
-            rec = [int(sid) for sid in char_var_recipe[cid, v] if int(sid) >= 0]
-            if rec:
-                first_sid = rec[0]
-                _, y_in = entry_by_stroke[first_sid]
-                ni = _nearest_bucket(y_in, CURSIVE_Y_CENTERS)
-                lc_first_strokes_by_entry[ni].add(stroke_glyphs[first_sid])
-
-    # Group joinable lowercase adv_glyphs by (width_bucket, exit_height_bucket)
-    non_join_chars = {"x", "z"}
-    joinable_advs: Dict[tuple, List[str]] = {}
-    for cid in lowercase_cids:
-        if alphabet[cid] in non_join_chars:
-            continue
-        for v in range(num_variants):
-            # Semi-cursive: ~75% of variants join smoothly, ~25% naturally lift the pen
-            if v % 4 == 3:
-                continue
-            ag = f"adv_{cid:02d}_{v}"
-            adv_w = adv_by_key[(cid, v)]
-            _, y_out = exit_by_key[(cid, v)]
-            wi = _nearest_bucket(adv_w, CURSIVE_WIDTH_CENTERS)
-            ei = _nearest_bucket(y_out, CURSIVE_Y_CENTERS)
-            joinable_advs.setdefault((wi, ei), []).append(ag)
-
     gid_map = {g: idx for idx, g in enumerate(glyph_order)}
-    cursive_subtables = []
-    for ni in range(len(CURSIVE_Y_CENTERS)):
-        lookahead_strokes = sorted(lc_first_strokes_by_entry[ni], key=lambda g: gid_map[g])
-        if not lookahead_strokes:
-            continue
-        # One nested MultipleSubst per entry-height bucket mapping every joinable adv -> [conn, adv]
-        conn_map = {}
-        for (wi, ei), ag_list in joinable_advs.items():
-            cg_name = f"conn_{wi}_{ei}_{ni}"
-            for ag in ag_list:
-                conn_map[ag] = [cg_name, ag]
-        if not conn_map:
-            continue
-        nested_conn_idx = len(lookups)
-        lookups.append(_make_lookup(2, [_build_multiple_subst(conn_map)], flag=0, use_extension=True))
-        cursive_subtables.append(
-            _build_chain_context_format3(
-                backtrack_list=[],
-                input_list=[sorted(conn_map.keys(), key=lambda g: gid_map[g])],
-                lookahead_list=[lookahead_strokes],
-                seq_lookup_idx=nested_conn_idx,
-                gid_map=gid_map,
-            )
-        )
-    if cursive_subtables:
-        cursive_join_idx = len(lookups)
-        lookups.append(_make_lookup(6, cursive_subtables, flag=0, use_extension=True))
-        ccmp_lookup_indices.append(cursive_join_idx)
 
     # Assemble GSUB 1.1
     gsub = newTable("GSUB")

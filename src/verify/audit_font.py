@@ -1,7 +1,7 @@
 """
 Verification, OTS Sanitizer Audit, HarfBuzz Parity Check, and FreeType+HarfBuzz Specimen Renderer.
 
-Verifies that a compiled FlowStroke font:
+Verifies that a compiled Ductus font:
   1. Passes OpenType Sanitizer (OTS 9.2.0) on both .ttf and .woff2 with zero errors.
   2. Shapes text natively via HarfBuzz (uharfbuzz) across multiple SEED values.
   3. Produces zero leftover invisible carrier glyphs, distinct strokes across SEEDs,
@@ -204,9 +204,9 @@ def run_full_audit(ttf_path: Path, woff2_path: Path | None = None, specimen_png:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Audit and render FlowStroke OpenType font")
-    parser.add_argument("--ttf", default="dist/FlowStroke.ttf")
-    parser.add_argument("--woff2", default="dist/FlowStroke.woff2")
+    parser = argparse.ArgumentParser(description="Audit and render Ductus OpenType font")
+    parser.add_argument("--ttf", default="dist/Ductus.ttf")
+    parser.add_argument("--woff2", default="dist/Ductus.woff2")
     parser.add_argument("--specimen", default="artifacts/specimen.png")
     parser.add_argument("--out-json", default="artifacts/audit.json")
     args = parser.parse_args()

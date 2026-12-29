@@ -1,5 +1,5 @@
 """
-Stage 3: Pure OpenType Compiler (FlowStroke.ttf + FlowStroke.woff2).
+Stage 3: Pure OpenType Compiler (Ductus.ttf + Ductus.woff2).
 
 Compiles the distilled handwriting kernel (`weights/handwriting_kernel.npz`) into a
 100% standard OpenType Variable Font (zero JS, zero WASM, zero SVG) containing:
@@ -121,7 +121,7 @@ def compile_handwriting_font(
     kernel_npz: str | Path,
     out_ttf: str | Path,
     out_woff2: str | Path | None = None,
-    family_name: str = "FlowStroke",
+    family_name: str = "Ductus",
 ) -> Dict[str, object]:
     t0 = time.perf_counter()
     k = np.load(str(kernel_npz), allow_pickle=True)
@@ -555,13 +555,13 @@ def compile_handwriting_font(
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Compile FlowStroke OpenType font from kernel .npz")
+    parser = argparse.ArgumentParser(description="Compile Ductus OpenType font from kernel .npz")
     parser.add_argument("--kernel", required=True, help="Path to handwriting_kernel.npz")
-    parser.add_argument("--out-ttf", default="dist/FlowStroke.ttf")
-    parser.add_argument("--out-woff2", default="dist/FlowStroke.woff2")
+    parser.add_argument("--out-ttf", default="dist/Ductus.ttf")
+    parser.add_argument("--out-woff2", default="dist/Ductus.woff2")
     args = parser.parse_args()
     stats = compile_handwriting_font(args.kernel, args.out_ttf, args.out_woff2)
-    print("Compiled FlowStroke:", stats)
+    print("Compiled Ductus:", stats)
 
 
 if __name__ == "__main__":

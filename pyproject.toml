@@ -1,7 +1,8 @@
 [project]
-name = "flowstroke"
-version = "0.1.0"
-description = "Pure OpenType neural handwriting font: DiT Flow Matching teacher distilled into GSUB Discrete Flow Matching + gvar KAN spline stroke kernel"
+name = "ductus"
+version = "0.3.0"
+license = { file = "LICENSE" }
+description = "Ductus — Pure OpenType neural handwriting font: DiT Flow Matching teacher distilled into GSUB Discrete Flow Matching + gvar KAN spline stroke kernel"
 requires-python = ">=3.11"
 dependencies = [
     "numpy>=1.26",

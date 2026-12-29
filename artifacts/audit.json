@@ -13,11 +13,15 @@
       "stderr": ""
     }
   },
-  "ttf_bytes": 4871948,
-  "woff2_bytes": 2170412,
+  "ttf_bytes": 1501376,
+  "woff2_bytes": 665264,
   "seed_diversity_pass": true,
-  "repeated_aaaa_unique_variants": 1,
-  "gpos_varstore_positions_changed_in_same_bin": 3,
-  "throughput_sentences_per_sec": 2264.1,
-  "ms_per_sentence": 0.442
+  "repeated_8a_unique_variants": 6,
+  "repeated_8a_adjacent_duplicates": 0,
+  "long_range_a_unique_variants": 5,
+  "styl_kan_positions_changed": 5,
+  "slnt_kan_positions_changed": 5,
+  "max_baseline_y_drift": 0,
+  "throughput_sentences_per_sec": 4301.3,
+  "ms_per_sentence": 0.232
 }

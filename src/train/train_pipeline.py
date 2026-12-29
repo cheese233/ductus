@@ -23,13 +23,13 @@ from typing import Dict, Tuple
 import numpy as np
 import torch
 import torch.nn.functional as F
-from torch.utils.data import DataLoader, TensorDataset
+from torch.utils.data import DataLoader, TensorDataset, WeightedRandomSampler
 
 from src.data.deepwriting import CHAR_DIM, preprocess_deepwriting_npz
-from src.models.discrete_flow import DiscreteFlowStudent
+from src.models.discrete_flow import BRASPStrokeStudent
 from src.models.dit_flow import HandwritingDiT
 from src.models.legibility_critic import StrokeLegibilityCritic
-from src.models.stroke_codebook import NUM_KAN_KNOTS, build_stroke_codebook_and_recipes
+from src.models.stroke_codebook import NUM_SLNT_KNOTS, NUM_STYL_KNOTS, build_stroke_codebook_and_recipes
 
 
 def build_smooth_seed_manifold(writer_weights: np.ndarray, num_seed_bins: int = 256) -> np.ndarray:
@@ -118,7 +118,16 @@ def train_teacher(
     writer_ids = torch.from_numpy(data["writer_ids"]).long()
 
     ds = TensorDataset(char_ids, char_vecs, char_mask, writer_ids)
-    loader = DataLoader(ds, batch_size=batch_size, shuffle=True, drop_last=True, num_workers=2, pin_memory=True)
+    # Oversample sequences rich in real DeepWriting pen-down ligatures (up to 4.5x weight)
+    lig_out = data.get("lig_out")
+    if lig_out is not None:
+        n_valid = np.maximum(data["char_mask"].sum(axis=1), 1)
+        lig_ratio = lig_out.sum(axis=1) / n_valid
+        weights = torch.from_numpy((1.0 + 3.5 * lig_ratio).astype(np.float64))
+        sampler = WeightedRandomSampler(weights, num_samples=len(ds), replacement=True)
+        loader = DataLoader(ds, batch_size=batch_size, sampler=sampler, drop_last=True, num_workers=2, pin_memory=True)
+    else:
+        loader = DataLoader(ds, batch_size=batch_size, shuffle=True, drop_last=True, num_workers=2, pin_memory=True)
 
     vocab_size = len(data["alphabet"])
     num_writers = int(data["num_writers"])
@@ -126,9 +135,9 @@ def train_teacher(
         vocab_size=vocab_size,
         num_writers=num_writers,
         char_dim=CHAR_DIM,
-        d_model=384,
-        n_heads=6,
-        depth=8,
+        d_model=256,
+        n_heads=4,
+        depth=6,
         style_dim=64,
     ).to(device)
     ema_model = copy.deepcopy(model).eval()
@@ -335,15 +344,14 @@ def train_discrete_flow_student(
     vocab_size: int,
     device: torch.device,
     num_seed_bins: int = 256,
-    num_states_a: int = 32,
-    num_states_b: int = 16,
-    num_steps: int = 6,
-    num_variants: int = 12,
-    epochs: int = 35,
+    num_states_a: int = 16,
+    num_steps: int = 3,
+    num_variants: int = 8,
+    epochs: int = 30,
     batch_size: int = 256,
     lr: float = 3e-2,
-) -> Tuple[DiscreteFlowStudent, float]:
-    print(f"\n[Stage 2B] Training 6-Step Bidirectional Discrete Flow Matching Student ({num_seed_bins} SEED bins, {num_variants} variants)...")
+) -> Tuple[BRASPStrokeStudent, float]:
+    print(f"\n[Stage 2B] Training v4 B-RASP Stroke Student ({num_seed_bins} SEED bins, {num_steps} L->R + LookupType 8 R->L layers, {num_variants} variants)...")
     cids = torch.from_numpy(synth["char_ids"]).long()
     masks = torch.from_numpy(synth["char_mask"]).bool()
     sbins = torch.from_numpy(synth["seed_bins"]).long()
@@ -352,11 +360,10 @@ def train_discrete_flow_student(
     ds = TensorDataset(cids, masks, sbins, targets)
     loader = DataLoader(ds, batch_size=batch_size, shuffle=True, drop_last=False)
 
-    student = DiscreteFlowStudent(
+    student = BRASPStrokeStudent(
         vocab_size=vocab_size,
         num_seed_bins=num_seed_bins,
         num_states_a=num_states_a,
-        num_states_b=num_states_b,
         num_steps=num_steps,
         num_variants=num_variants,
     ).to(device)
@@ -378,15 +385,14 @@ def train_discrete_flow_student(
             logits = student(b_cid, b_sb, b_msk, tau=tau)
 
             ce = F.cross_entropy(logits[b_msk], b_tgt[b_msk])
-            same_adj = (b_cid[:, 1:] == b_cid[:, :-1]) & b_msk[:, 1:] & b_msk[:, :-1]
-            if same_adj.any():
-                p_prev = F.softmax(logits[:, :-1], dim=-1)
-                p_curr = F.softmax(logits[:, 1:], dim=-1)
-                div_loss = (p_prev * p_curr).sum(dim=-1)[same_adj].mean()
-            else:
-                div_loss = torch.tensor(0.0, device=device)
 
-            loss = ce + 0.18 * div_loss
+            # Anti-collapse Marginal Entropy / Load-Balancing on readout[c, hA, v]
+            # Encourages every character to use all variants evenly across hidden states hA!
+            ro_probs = F.softmax(student.readout[1:], dim=-1)        # [V-1, S_A, M_var]
+            marg = ro_probs.mean(dim=1).clamp(min=1e-6)              # [V-1, M_var]
+            balance_loss = (marg * torch.log(marg)).sum(dim=-1).mean() + math.log(num_variants)
+
+            loss = ce + 0.35 * balance_loss
             loss.backward()
             opt.step()
             scheduler.step()
@@ -409,24 +415,24 @@ def train_discrete_flow_student(
 
 
 def main():
-    parser = argparse.ArgumentParser(description="End-to-end FlowStroke v2 training & post-training pipeline")
+    parser = argparse.ArgumentParser(description="End-to-end Ductus v4 KAT + B-RASP + 2-Axis KAN training pipeline")
     parser.add_argument("--data-npz", default="data/deepwriting/deepwriting_training.npz")
     parser.add_argument("--out-kernel", default="weights/handwriting_kernel.npz")
     parser.add_argument("--max-samples", type=int, default=None)
-    parser.add_argument("--teacher-epochs", type=int, default=55)
-    parser.add_argument("--critic-epochs", type=int, default=18)
-    parser.add_argument("--student-epochs", type=int, default=35)
+    parser.add_argument("--teacher-epochs", type=int, default=45)
+    parser.add_argument("--critic-epochs", type=int, default=16)
+    parser.add_argument("--student-epochs", type=int, default=28)
     parser.add_argument("--num-seed-bins", type=int, default=256)
-    parser.add_argument("--seqs-per-seed", type=int, default=48)
-    parser.add_argument("--num-variants", type=int, default=12)
-    parser.add_argument("--codebook-size", type=int, default=640)
-    parser.add_argument("--ode-steps", type=int, default=24)
+    parser.add_argument("--seqs-per-seed", type=int, default=40)
+    parser.add_argument("--num-variants", type=int, default=8)
+    parser.add_argument("--codebook-size", type=int, default=560)
+    parser.add_argument("--ode-steps", type=int, default=22)
     parser.add_argument("--best-of-n", type=int, default=2)
     parser.add_argument("--resume-teacher", default=None)
     args = parser.parse_args()
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    print(f"=== FlowStroke v2 Pipeline (0..32767 SEED + Critic Post-Training) | device={device} ===")
+    print(f"=== Ductus v4 Pipeline (KAT Teacher + B-RASP Student + 2-Axis KAN + CursivePos) | device={device} ===")
 
     # 0. Auto-download DeepWriting if missing
     data_path = Path(args.data_npz)
@@ -446,25 +452,26 @@ def main():
     # 1. Preprocess DeepWriting
     t0 = time.perf_counter()
     data = preprocess_deepwriting_npz(args.data_npz, max_seq_len=16, max_samples=args.max_samples)
-    print(f"Loaded DeepWriting: {data['char_ids'].shape[0]} sequences, {len(data['alphabet'])} vocab, {int(data['num_writers'])} writers ({time.perf_counter()-t0:.1f}s)")
+    lig_rate = float(data["lig_out"].sum() / max(data["char_mask"].sum(), 1))
+    print(f"Loaded DeepWriting: {data['char_ids'].shape[0]} seqs, {len(data['alphabet'])} vocab, {int(data['num_writers'])} writers, real_lig_rate={lig_rate*100:.1f}% ({time.perf_counter()-t0:.1f}s)")
 
-    # 2. Train or resume Stage 1 DiT + Flow Matching Teacher
+    # 2. Train or resume Stage 1 KAT (Kolmogorov-Arnold Transformer) Flow Matching Teacher
     if args.resume_teacher and Path(args.resume_teacher).exists():
         ckpt = torch.load(args.resume_teacher, map_location=device, weights_only=False)
         teacher = HandwritingDiT(
             vocab_size=int(ckpt["vocab_size"]),
             num_writers=int(ckpt["num_writers"]),
             char_dim=CHAR_DIM,
-            d_model=384,
-            n_heads=6,
-            depth=8,
+            d_model=256,
+            n_heads=4,
+            depth=6,
             style_dim=64,
         ).to(device)
         teacher.load_state_dict(ckpt["ema_state"])
         teacher.eval()
-        print(f"Resumed trained Teacher from {args.resume_teacher}")
+        print(f"Resumed trained KAT Teacher from {args.resume_teacher}")
     else:
-        teacher = train_teacher(data, device=device, epochs=args.teacher_epochs)
+        teacher = train_teacher(data, device=device, epochs=args.teacher_epochs, ckpt_path=Path("checkpoints/kat_teacher_v4.pt"))
 
     # 3. Train Post-Training Legibility Critic on real DeepWriting characters
     critic = train_legibility_critic(data, device=device, epochs=args.critic_epochs)
@@ -481,8 +488,8 @@ def main():
         best_of_n=args.best_of_n,
     )
 
-    # 5. Stage 2A: Legibility-Verified Atomic Stroke Codebook + 64-knot Symmetric KAN gvar
-    print("\n[Stage 2A] Building Legibility-Verified Atomic Stroke Codebook & 64-knot KAN gvar...")
+    # 5. Stage 2A: Legibility-Verified Atomic Stroke Codebook + 2-Axis KAN (STYL, SLNT) + Cursive Anchors
+    print("\n[Stage 2A] Building v4 Atomic Stroke Codebook + 2-Axis KAN (STYL, SLNT) + Cursive Anchors...")
     N, L = synth["char_ids"].shape
     mask_flat = synth["char_mask"].reshape(-1)
     cids_flat = synth["char_ids"].reshape(-1)[mask_flat]
@@ -504,29 +511,29 @@ def main():
         num_variants=args.num_variants,
         codebook_size=args.codebook_size,
         num_seed_bins=args.num_seed_bins,
-        num_kan_knots=NUM_KAN_KNOTS,
+        num_styl_knots=NUM_STYL_KNOTS,
+        num_slnt_knots=NUM_SLNT_KNOTS,
         critic_fn=critic_fn,
     )
     target_variants_flat = np.zeros(N * L, dtype=np.int32)
     target_variants_flat[mask_flat] = cb["sample_variant_labels"]
     target_variants = target_variants_flat.reshape(N, L)
-    print(f"  Codebook built: {cb['cb_coords'].shape[0]} atomic strokes, KAN deltas {cb['kan_deltas'].shape}")
+    print(f"  Codebook built: {cb['cb_coords'].shape[0]} strokes | STYL {cb['kan_styl_deltas'].shape} | SLNT {cb['kan_slnt_deltas'].shape}")
 
-    # 6. Stage 2B: Train 6-step Bidirectional Discrete Flow Matching Student
+    # 6. Stage 2B: Train v4 B-RASP Stroke Student
     student, final_acc = train_discrete_flow_student(
         synth=synth,
         target_variants=target_variants,
         vocab_size=len(data["alphabet"]),
         device=device,
         num_seed_bins=args.num_seed_bins,
-        num_states_a=32,
-        num_states_b=16,
-        num_steps=6,
+        num_states_a=16,
+        num_steps=3,
         num_variants=args.num_variants,
         epochs=args.student_epochs,
     )
 
-    # 7. Export compact OpenType kernel weights
+    # 7. Export compact v4 OpenType kernel weights
     tables = student.export_discrete_tables()
     out_path = Path(args.out_kernel)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -535,13 +542,19 @@ def main():
         alphabet=data["alphabet"],
         cb_coords=cb["cb_coords"],
         cb_speeds=cb["cb_speeds"],
-        kan_deltas=cb["kan_deltas"],
+        cb_is_primary=cb["cb_is_primary"],
+        cb_is_cursive=cb["cb_is_cursive"],
+        cb_has_entry=cb["cb_has_entry"],
+        cb_has_exit=cb["cb_has_exit"],
+        cb_entry_pt_idx=cb["cb_entry_pt_idx"],
+        cb_exit_pt_idx=cb["cb_exit_pt_idx"],
+        kan_styl_deltas=cb["kan_styl_deltas"],
+        kan_slnt_deltas=cb["kan_slnt_deltas"],
         char_var_recipe=cb["char_var_recipe"],
-        char_var_offset=cb["char_var_offset"],
         char_var_adv=cb["char_var_adv"],
         **tables,
     )
-    print(f"\n=== EXPORTED v2 KERNEL: {out_path} ({out_path.stat().st_size/1024:.1f} KiB) | student_acc={final_acc*100:.2f}% ===")
+    print(f"\n=== EXPORTED Ductus v4 KERNEL: {out_path} ({out_path.stat().st_size/1024:.1f} KiB) | student_acc={final_acc*100:.2f}% ===")
 
 
 if __name__ == "__main__":

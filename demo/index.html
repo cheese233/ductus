@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Ductus — Pure OpenType Neural Handwriting Font</title>
+<title>Ductus v4 — Pure OpenType B-RASP Transformer + Multi-Axis KAN Handwriting Font</title>
 <style>
   @font-face {
     font-family: "Ductus";
@@ -29,7 +29,7 @@
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   }
   .container {
-    max-width: 980px;
+    max-width: 1020px;
     margin: 0 auto;
   }
   header {
@@ -44,7 +44,7 @@
     margin: 0;
     color: #565d6e;
     font-size: 14px;
-    line-height: 1.5;
+    line-height: 1.55;
   }
   .card {
     background: var(--paper);
@@ -55,49 +55,56 @@
     box-shadow: 0 6px 24px rgba(27, 34, 52, 0.06);
   }
   .controls {
-    display: flex;
-    align-items: center;
-    gap: 16px;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 12px 20px;
     margin-bottom: 18px;
     padding-bottom: 14px;
     border-bottom: 1px dashed var(--rule);
   }
-  .controls label {
+  .ctrl-item {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .ctrl-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
     font-size: 13px;
     font-weight: 600;
     color: #3c4354;
   }
   input[type="range"] {
-    width: 240px;
+    width: 100%;
     accent-color: var(--accent);
   }
   .pill {
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     font-size: 12px;
     background: #ece7dc;
-    padding: 4px 10px;
+    padding: 2px 9px;
     border-radius: 999px;
   }
   .notebook {
     font-family: "Ductus", sans-serif;
-    font-size: 54px;
+    font-size: 56px;
     line-height: 1.45;
     width: 100%;
-    min-height: 220px;
+    min-height: 230px;
     border: none;
     outline: none;
     resize: vertical;
     background: repeating-linear-gradient(
       to bottom,
       transparent 0px,
-      transparent 76px,
-      #ece5d8 77px,
-      #ece5d8 78px
+      transparent 78px,
+      #ece5d8 79px,
+      #ece5d8 80px
     );
     color: var(--ink);
-    font-variation-settings: "SEED" 240;
-    font-feature-settings: "rvrn" 1, "ccmp" 1, "kern" 1;
+    font-variation-settings: "SEED" 16384, "STYL" 0, "SLNT" 0;
+    font-feature-settings: "rvrn" 1, "ccmp" 1, "curs" 1, "mark" 1, "kern" 1;
   }
   .seed-grid {
     display: grid;
@@ -111,57 +118,69 @@
     padding-bottom: 8px;
   }
   .seed-tag {
-    flex: 0 0 92px;
+    flex: 0 0 175px;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 12px;
+    font-size: 11px;
     color: #6b7280;
   }
   .specimen {
     font-family: "Ductus", sans-serif;
     font-size: 46px;
     line-height: 1.3;
-    font-feature-settings: "rvrn" 1, "ccmp" 1, "kern" 1;
+    font-feature-settings: "rvrn" 1, "ccmp" 1, "curs" 1, "mark" 1, "kern" 1;
   }
-  .s-0     { font-variation-settings: "SEED" 0; }
-  .s-8192  { font-variation-settings: "SEED" 8192; }
-  .s-16384 { font-variation-settings: "SEED" 16384; }
-  .s-24576 { font-variation-settings: "SEED" 24576; }
-  .s-32767 { font-variation-settings: "SEED" 32767; }
+  .v-default { font-variation-settings: "SEED" 16384, "STYL" 0, "SLNT" 0; }
+  .v-compact { font-variation-settings: "SEED" 16384, "STYL" -90, "SLNT" -60; }
+  .v-express { font-variation-settings: "SEED" 16384, "STYL" 90, "SLNT" 80; }
+  .v-seed1   { font-variation-settings: "SEED" 4200, "STYL" 20, "SLNT" 30; }
+  .v-seed2   { font-variation-settings: "SEED" 28500, "STYL" -30, "SLNT" 45; }
 </style>
 </head>
 <body>
 <div class="container">
   <header>
-    <h1>Ductus — Pure OpenType Neural Handwriting</h1>
+    <h1>Ductus v4 — Pure OpenType B-RASP Transformer + Multi-Axis KAN</h1>
     <p class="subtitle">
-      Zero-JS rendering. A 6-step bidirectional Discrete Flow Matching model compiled into OpenType
-      <code>GSUB 1.1</code> (<code>rvrn FeatureVariations</code>, 256 discrete bins across <code>SEED ∈ [0..32767]</code>)
-      expands every ASCII letter into legibility-verified atomic strokes, while <code>gvar</code> runs a
-      64-knot symmetric KAN B-spline decoder across the full 32,768-step <code>F2DOT14</code> space.
+      Zero-JS native browser rendering. Runs a compiled <strong>B-RASP Hard-Attention Transformer</strong>
+      inside <code>GSUB 1.1</code> (<code>UseMarkFilteringSet</code> long-range same-character anti-repetition
+      + <code>LookupType 8 ReverseChainSingleSubst</code> bidirectional global waves), welds adjacent cursive
+      strokes with <code>GPOS curs</code> (<code>AnchorFormat 3</code> variable KAN anchors), and smoothly morphs
+      every stroke along orthogonal <code>STYL</code> &amp; <code>SLNT</code> B-Spline KAN axes in <code>gvar</code>.
     </p>
   </header>
 
   <section class="card">
     <div class="controls">
-      <label for="seedSlider">CSS <code>font-variation-settings: "SEED"</code></label>
-      <input id="seedSlider" type="range" min="0" max="32767" step="1" value="16384" />
-      <span class="pill" id="seedVal">"SEED" 16384</span>
-      <label for="sizeSlider">Size</label>
-      <input id="sizeSlider" type="range" min="28" max="96" step="2" value="54" />
-      <span class="pill" id="sizeVal">54px</span>
+      <div class="ctrl-item">
+        <div class="ctrl-head"><span>SEED (Discrete Flow)</span><span class="pill" id="seedVal">16384</span></div>
+        <input id="seedSlider" type="range" min="0" max="32767" step="1" value="16384" />
+      </div>
+      <div class="ctrl-item">
+        <div class="ctrl-head"><span>STYL (Continuous KAN)</span><span class="pill" id="stylVal">0</span></div>
+        <input id="stylSlider" type="range" min="-100" max="100" step="1" value="0" />
+      </div>
+      <div class="ctrl-item">
+        <div class="ctrl-head"><span>SLNT (Slant KAN)</span><span class="pill" id="slntVal">0</span></div>
+        <input id="slntSlider" type="range" min="-100" max="100" step="1" value="0" />
+      </div>
+      <div class="ctrl-item">
+        <div class="ctrl-head"><span>Font Size</span><span class="pill" id="sizeVal">56px</span></div>
+        <input id="sizeSlider" type="range" min="28" max="96" step="2" value="56" />
+      </div>
     </div>
-    <textarea id="pad" class="notebook" style="font-variation-settings: 'SEED' 16384;" spellcheck="false">The quick brown fox jumps over the lazy dog.
-wow wood window own world hollow slow arrow 2026!</textarea>
+    <textarea id="pad" class="notebook" spellcheck="false">The quick brown fox jumps over the lazy dog.
+aaaaaaaaaaaaaaaa  a cat sat on a mat
+wow wood window own world hollow slow arrow 2026</textarea>
   </section>
 
   <section class="card">
-    <h2 style="margin:0 0 14px;font-size:16px;">Zero-JS Static CSS Seed Comparison (works with JavaScript disabled)</h2>
+    <h2 style="margin:0 0 14px;font-size:16px;">Zero-JS Static CSS Multi-Axis Comparison (works with JS disabled)</h2>
     <div class="seed-grid">
-      <div class="seed-row"><span class="seed-tag">SEED = 0</span><span class="specimen s-0">The quick brown fox wow wood window</span></div>
-      <div class="seed-row"><span class="seed-tag">SEED = 8192</span><span class="specimen s-8192">The quick brown fox wow wood window</span></div>
-      <div class="seed-row"><span class="seed-tag">SEED = 16384</span><span class="specimen s-16384">The quick brown fox wow wood window</span></div>
-      <div class="seed-row"><span class="seed-tag">SEED = 24576</span><span class="specimen s-24576">The quick brown fox wow wood window</span></div>
-      <div class="seed-row"><span class="seed-tag">SEED = 32767</span><span class="specimen s-32767">The quick brown fox wow wood window</span></div>
+      <div class="seed-row"><span class="seed-tag">STYL=0, SLNT=0</span><span class="specimen v-default">The quick brown fox jumps over the lazy dog</span></div>
+      <div class="seed-row"><span class="seed-tag">STYL=-90, SLNT=-60</span><span class="specimen v-compact">The quick brown fox jumps over the lazy dog</span></div>
+      <div class="seed-row"><span class="seed-tag">STYL=+90, SLNT=+80</span><span class="specimen v-express">The quick brown fox jumps over the lazy dog</span></div>
+      <div class="seed-row"><span class="seed-tag">Long-Range &amp; Repeat</span><span class="specimen v-seed1">aaaaaaaaaaaaaaaa a cat sat on a mat</span></div>
+      <div class="seed-row"><span class="seed-tag">SEED=28500</span><span class="specimen v-seed2">hello minimum banana writing cursive flow</span></div>
     </div>
   </section>
 </div>
@@ -169,14 +188,24 @@ wow wood window own world hollow slow arrow 2026!</textarea>
 <script>
   // Purely optional UI slider wiring — all text shaping & neural inference happens inside Ductus.woff2!
   const seedSlider = document.getElementById("seedSlider");
+  const stylSlider = document.getElementById("stylSlider");
+  const slntSlider = document.getElementById("slntSlider");
   const sizeSlider = document.getElementById("sizeSlider");
   const seedVal = document.getElementById("seedVal");
+  const stylVal = document.getElementById("stylVal");
+  const slntVal = document.getElementById("slntVal");
   const sizeVal = document.getElementById("sizeVal");
   const pad = document.getElementById("pad");
-  seedSlider.addEventListener("input", () => {
-    pad.style.fontVariationSettings = `"SEED" ${seedSlider.value}`;
-    seedVal.textContent = `"SEED" ${seedSlider.value}`;
-  });
+
+  function syncVars() {
+    pad.style.fontVariationSettings = `"SEED" ${seedSlider.value}, "STYL" ${stylSlider.value}, "SLNT" ${slntSlider.value}`;
+    seedVal.textContent = seedSlider.value;
+    stylVal.textContent = stylSlider.value;
+    slntVal.textContent = slntSlider.value;
+  }
+  seedSlider.addEventListener("input", syncVars);
+  stylSlider.addEventListener("input", syncVars);
+  slntSlider.addEventListener("input", syncVars);
   sizeSlider.addEventListener("input", () => {
     pad.style.fontSize = `${sizeSlider.value}px`;
     sizeVal.textContent = `${sizeSlider.value}px`;

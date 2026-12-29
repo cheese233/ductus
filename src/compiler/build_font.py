@@ -3,18 +3,18 @@ Stage 3: Pure OpenType Compiler (Ductus.ttf + Ductus.woff2).
 
 Compiles the distilled handwriting kernel (`weights/handwriting_kernel.npz`) into a
 100% standard OpenType Variable Font (zero JS, zero WASM, zero SVG) containing:
-  - fvar: single "SEED" axis [0..1000]
-  - GDEF 1.3: GlyphClassDef + ItemVariationStore (variable GPOS spacing/baseline jitter)
-  - gvar: 12-knot KAN 1st-order B-Spline layer continuously deforming every atomic stroke's
-          36-point smooth quadratic Bezier outline along SEED
+  - fvar: single "SEED" axis [0..32767] (default=16384, full [-1.0, +1.0] F2DOT14 range)
+  - GDEF 1.3: GlyphClassDef + ItemVariationStore (KAN-derived variable GPOS advance tracking)
+  - gvar: 64-knot symmetric KAN 1st-order B-Spline layer continuously deforming every atomic
+          stroke's 36-point smooth quadratic Bezier outline along SEED
   - GSUB 1.1:
-      * FeatureVariations (`rvrn`): 32 SEED bins injecting initial (hA_0, hB_0) states
+      * FeatureVariations (`rvrn`): 256 SEED bins injecting initial (hA_0, hB_0) states
       * `ccmp`: 6 bidirectional Discrete Flow Matching steps (18 factorized lookup passes)
                 + LigatureSubst readout [char, hA, hB] -> char_variant
                 + MultipleSubst atomic stroke expansion char_variant -> [s_1, ..., adv_carrier]
   - GPOS:
-      * `kern`/`dist`: SinglePos with VariationIndex (GDEF VarStore) for subtle SEED-coupled
-                       baseline breathing & horizontal rhythm
+      * `kern`: SinglePos with VariationIndex (GDEF VarStore) deriving advance-width deltas
+                directly from each variant's trained `kan_deltas` stroke-extent shifts
 """
 
 from __future__ import annotations
@@ -173,17 +173,6 @@ def compile_handwriting_font(
     cmap = {ord(" "): "space"}
     for cid in valid_cids:
         cmap[ord(alphabet[cid])] = cid_to_glyph[cid]
-    # Helpful ASCII fallbacks for common punctuation not in DeepWriting's 69-char alphabet
-    if ord("!") not in cmap and ord("l") in cmap:
-        cmap[ord("!")] = cmap[ord("l")]
-    if ord("?") not in cmap and ord("7") in cmap:
-        cmap[ord("?")] = cmap[ord("7")]
-    if ord(":") not in cmap and ord(".") in cmap:
-        cmap[ord(":")] = cmap[ord(".")]
-    if ord(";") not in cmap and ord(",") in cmap:
-        cmap[ord(";")] = cmap[ord(",")]
-    if ord('"') not in cmap and ord("'") in cmap:
-        cmap[ord('"')] = cmap[ord("'")]
     fb.setupCharacterMap(cmap)
 
     # 2. Build TrueType outlines (`glyf`) + `hmtx` + `gvar` KAN B-spline deltas
@@ -278,11 +267,28 @@ def compile_handwriting_font(
     regions = [{"SEED": (start, peak, end)} for (start, peak, end) in tent_specs]
     region_list = buildVarRegionList(regions, ["SEED"])
 
-    # Gentle deterministic per-adv x-spacing rhythm across all 64 KAN knots
-    rng_gpos = np.random.default_rng(2026)
+    # Derive each adv_<cid>_<v>'s horizontal advance delta across all 64 KAN knots
+    # directly from its constituent strokes' trained `kan_deltas` horizontal extent shift,
+    # keeping inter-character spacing & ligature contact points aligned with `gvar` deformation.
     delta_items = []
-    for _ in range(len(adv_glyphs)):
-        delta_items.append([int(x) for x in rng_gpos.integers(-28, 29, size=num_kan_knots)])
+    for cid in valid_cids:
+        for v in range(num_variants):
+            recipe = [int(sid) for sid in char_var_recipe[cid, v] if int(sid) >= 0]
+            if not recipe:
+                recipe = [0]
+            base_adv = float(metrics[f"adv_{cid:02d}_{v}"][0])
+            base_max_x = max(float(np.max(cb_coords[sid, :, 0])) for sid in recipe)
+            knot_deltas = []
+            for k_idx in range(num_kan_knots):
+                def_max_x = max(
+                    float(np.max(cb_coords[sid, :, 0] + kan_deltas[sid, k_idx, :, 0]))
+                    for sid in recipe
+                )
+                raw_dx = float(np.clip(def_max_x - base_max_x, -60.0, 60.0))
+                # Never shrink effective advance below 120 UPM
+                clamped_dx = max(raw_dx, 120.0 - base_adv)
+                knot_deltas.append(int(round(clamped_dx)))
+            delta_items.append(knot_deltas)
     var_data = buildVarData(list(range(num_kan_knots)), delta_items)
     gdef_t.VarStore = buildVarStore(region_list, [var_data])
     gdef.table = gdef_t
